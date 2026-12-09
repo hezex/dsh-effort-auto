@@ -28,23 +28,27 @@ For every hand-declared model in `llm-pi-ai.providers.*.models`:
    `~/.dsh/effort-levels.json` takes exactly those levels, even when it already
    has `reasoningEfforts` from an earlier run. An explicit
    `reasoningEfforts: false` in the provider configuration still wins.
-2. **Adapter metadata.** For a model with no levels and no field, the closest
+2. **Official catalog.** models.dev, then OpenRouter, supplies the model's
+   reasoning efforts when the catalog knows it. The result is cached on disk;
+   see [Automatic catalog](#automatic-catalog).
+3. **Adapter metadata.** For a model the catalog does not know, the closest
    sibling on the same provider shares its levels. Siblings are matched by the
    model-id family (`claude-fable-5-1` → `claude-fable-5-2`,
    `gpt-6-astra` → `gpt-6.2-astra`). On Anthropic-messages routes the plugin also
    copies `compat.forceAdaptiveThinking: true` when the sibling advertises
    `xhigh`/`max`.
-3. **Model-family defaults.** When no sibling exists: Claude →
+4. **Model-family defaults.** When no sibling exists: Claude →
    low/medium/high; GPT-6 → low/medium/high/xhigh/max; GPT-5 and o-series →
    minimal/low/medium/high; Gemini → minimal/low/medium/high; DeepSeek →
    low/high/max.
-4. **`"*"` fallback.** A provider-level `"*"` entry in the manual file fills
+5. **`"*"` fallback.** A provider-level `"*"` entry in the manual file fills
    models that still have no levels; unlike an explicit model entry, it does not
    overwrite an existing declaration.
 
 Models that already advertise levels and are not named in the file are left
-untouched. If nothing can be inferred, the model keeps no reasoning row until
-the manual file names it.
+untouched. A catalog entry that marks a model as non-reasoning keeps it without
+a reasoning row. If nothing can be inferred, the model keeps no reasoning row
+until the manual file names it.
 
 ## Configuration
 
@@ -54,16 +58,21 @@ The plugin row is inserted by its bundle patch. Every option is optional:
 - id: effort-auto
   name: dsh-effort-auto
   config:
+    autoFetch: true        # official catalog fetch + disk cache
+    cacheTtlHours: 24      # refresh stale cache in the background
+    fetchTimeoutMs: 10000  # per catalog source
     autoDetect: true       # sibling-model levels
     inferFamilies: true    # family defaults
     autoCompat: true       # adaptive-thinking compat for Claude siblings
     write: true            # false = record the plan in the status file only
     levelsFile: 'C:\Users\you\.dsh\effort-levels.json'
     statusFile: 'C:\Users\you\.dsh\effort-levels-status.json'
+    cacheFile: 'C:\Users\you\.dsh\effort-levels-cache.json'
 ```
 
-The default `levelsFile` is `<DSH home>/effort-levels.json` and the default
-`statusFile` is `<DSH home>/effort-levels-status.json`. Edit the row in the
+The default `levelsFile` is `<DSH home>/effort-levels.json`, the default
+`statusFile` is `<DSH home>/effort-levels-status.json`, and the default
+`cacheFile` is `<DSH home>/effort-levels-cache.json`. Edit the row in the
 profile's `cordis.patch.yml` to change them. To override just one option while
 keeping the bundle defaults, add a matching row to the profile patch:
 
@@ -74,6 +83,25 @@ keeping the bundle defaults, add a matching row to the profile patch:
 ```
 
 Filled levels take effect in the running app without a restart.
+
+## Automatic catalog
+
+With `autoFetch` on (the default), the plugin reads:
+
+- [models.dev/api.json](https://models.dev/api.json) — `reasoning_options`
+  effort values, for thousands of provider/model entries;
+- [OpenRouter models](https://openrouter.ai/api/v1/models) —
+  `reasoning.supported_efforts`, as a secondary source.
+
+The parsed catalog is cached at `cacheFile` and needs no network on later starts.
+A cache older than `cacheTtlHours` is used immediately and refreshed in the
+background. If a refresh fails, the previous cache stays in use and the error is
+recorded under `catalog` in the status file. Set `autoFetch: false` for a fully
+offline plugin; the cache is then ignored.
+
+Provider-specific catalog entries win over another provider's entry for the same
+model id, so a gateway route using `openai/gpt-6.2-astra` still gets the model's
+real levels. No API keys or request content are sent.
 
 ## Manual levels file
 

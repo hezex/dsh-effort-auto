@@ -4,6 +4,11 @@
     - id: effort-auto
       name: dsh-effort-auto
       config:
+        # Fetch official reasoning levels from public model catalogs
+        # (models.dev, then OpenRouter) and cache them on disk.
+        autoFetch: true
+        cacheTtlHours: 24
+        fetchTimeoutMs: 10000
         # Fill levels the adapter can infer (sibling models, model families).
         autoDetect: true
         inferFamilies: true
@@ -14,3 +19,4 @@
         write: true
         # levelsFile: 'C:\Users\you\.dsh\effort-levels.json'
         # statusFile: 'C:\Users\you\.dsh\effort-levels-status.json'
+        # cacheFile: 'C:\Users\you\.dsh\effort-levels-cache.json'

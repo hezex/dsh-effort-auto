@@ -5,12 +5,13 @@
  * model configuration declares `reasoningEfforts`. This plugin fills that
  * field for hand-declared models:
  *
- *   1. the model's own provider already advertises levels for a sibling
- *      model (`claude-fable-5-1` -> `claude-fable-5-2`) — copied from the
- *      live adapter metadata, including adaptive-thinking compatibility;
- *   2. otherwise a well-known model family gets a conservative set of levels;
- *   3. otherwise, or whenever the user wants to override either source, a
- *      JSON file maps provider/model pairs to exact levels and wire values.
+ *   1. a model named explicitly in the manual file is authoritative;
+ *   2. a public model catalog (models.dev / OpenRouter) supplies the model's
+ *      official reasoning levels, cached on disk;
+ *   3. otherwise the model's own provider already advertises levels for a
+ *      sibling model (`claude-fable-5-1` -> `claude-fable-5-2`) — copied from
+ *      the live adapter metadata, including adaptive-thinking compatibility;
+ *   4. otherwise a well-known model family gets a conservative set of levels.
  *
  * The plugin never asks for credentials and never touches request payloads;
  * it only writes `reasoningEfforts` (and, when inferred, an adaptive-thinking
@@ -22,6 +23,7 @@
 
 import { readFileSync, renameSync, unwatchFile, watchFile, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fetchCatalog, lookupCatalog, readCatalogCache, writeCatalogCache } from './catalog.js'
 
 export const name = 'dsh-effort-auto'
 export const inject = ['llm', 'settings']
@@ -66,13 +68,18 @@ function messageOf(error) {
 function resolveOptions(config, home) {
   const input = config !== null && typeof config === 'object' ? config : {}
   const file = (value, fallback) => typeof value === 'string' && value.trim() !== '' ? value : fallback
+  const positive = (value, fallback) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback
   return {
     autoDetect: input.autoDetect !== false,
     inferFamilies: input.inferFamilies !== false,
     autoCompat: input.autoCompat !== false,
+    autoFetch: input.autoFetch !== false,
     write: input.write !== false,
     levelsFile: file(input.levelsFile, join(home, 'effort-levels.json')),
     statusFile: file(input.statusFile, join(home, 'effort-levels-status.json')),
+    cacheFile: file(input.cacheFile, join(home, 'effort-levels-cache.json')),
+    cacheTtlHours: positive(input.cacheTtlHours, 24),
+    fetchTimeoutMs: positive(input.fetchTimeoutMs, 10000),
   }
 }
 
@@ -320,6 +327,11 @@ export function apply(ctx, config = {}) {
   /** Most recent successful batch, kept across runs because the next run usually has nothing left to fill. */
   let lastApplied
   let lastAppliedAt
+  /** Cached public model-capability catalog. */
+  let catalog = options.autoFetch ? readCatalogCache(options.cacheFile) : undefined
+  let catalogRefreshing
+  let catalogError
+  const cacheTtlMs = options.cacheTtlHours * 3600_000
 
   /** Coalesce every trigger into one settled run. */
   const schedule = (delay = DEBOUNCE_MS) => {
@@ -328,6 +340,36 @@ export function apply(ctx, config = {}) {
       timer = undefined
       void reconcile()
     }, delay)
+  }
+
+  /**
+   * Refresh the public catalog once; concurrent callers share the one fetch.
+   * A successful refresh is cached and triggers one more reconciliation.
+   * @returns the fresh (or previous) catalog.
+   */
+  const refreshCatalog = async () => {
+    if (catalogRefreshing !== undefined) return catalogRefreshing
+    catalogRefreshing = (async () => {
+      try {
+        const fresh = await fetchCatalog({ timeoutMs: options.fetchTimeoutMs })
+        catalog = fresh
+        catalogError = undefined
+        try {
+          writeCatalogCache(options.cacheFile, fresh)
+        } catch (error) {
+          ctx.logger.warn('effort-auto: could not write catalog cache: %s', messageOf(error))
+        }
+        schedule(200)
+        return fresh
+      } catch (error) {
+        catalogError = messageOf(error)
+        ctx.logger.warn('effort-auto: model catalog refresh failed: %s', catalogError)
+        return catalog
+      } finally {
+        catalogRefreshing = undefined
+      }
+    })()
+    return catalogRefreshing
   }
 
   /** Serialize runs; a trigger during a run causes exactly one follow-up. */
@@ -367,7 +409,15 @@ export function apply(ctx, config = {}) {
         autoDetect: options.autoDetect,
         inferFamilies: options.inferFamilies,
         autoCompat: options.autoCompat,
+        autoFetch: options.autoFetch,
         write: options.write,
+      },
+      catalog: {
+        enabled: options.autoFetch,
+        fetchedAt: catalog?.fetchedAt ?? null,
+        sources: catalog?.sources ?? [],
+        entries: catalog?.entries?.length ?? 0,
+        error: catalogError ?? null,
       },
       summary: '',
       applied: [],
@@ -383,6 +433,16 @@ export function apply(ctx, config = {}) {
       status.summary = 'The llm-pi-ai configuration entry is not available; nothing was changed.'
       writeStatus(options.statusFile, status, ctx.logger)
       return
+    }
+
+    if (options.autoFetch) {
+      const stale = catalog === undefined || (Date.now() - catalog.fetchedAt) > cacheTtlMs
+      if (catalog === undefined) await refreshCatalog()
+      else if (stale) void refreshCatalog()
+      status.catalog.fetchedAt = catalog?.fetchedAt ?? null
+      status.catalog.sources = catalog?.sources ?? []
+      status.catalog.entries = catalog?.entries?.length ?? 0
+      status.catalog.error = catalogError ?? null
     }
 
     const providers = providersOf(descriptor.value)
@@ -451,19 +511,34 @@ export function apply(ctx, config = {}) {
     const plans = []
     for (const item of targets) {
       const modelId = item.model.id
-      const explicit = manual?.[item.providerId]?.[modelId]
-      const rawDeclaration = explicit !== undefined ? explicit : manual?.[item.providerId]?.['*']
-      const declaration = rawDeclaration === undefined ? undefined : readDeclaration(rawDeclaration)
-      const override = explicit !== undefined
-      if (rawDeclaration !== undefined && (declaration === undefined || declaration.entries === undefined)) {
+      const explicitRaw = manual?.[item.providerId]?.[modelId]
+      const fallbackRaw = manual?.[item.providerId]?.['*']
+      const explicitDeclaration = explicitRaw === undefined ? undefined : readDeclaration(explicitRaw)
+      const override = explicitRaw !== undefined
+      if (explicitRaw !== undefined && (explicitDeclaration === undefined || explicitDeclaration.entries === undefined)) {
         status.errors.push(`invalid levels declaration for ${item.providerId}/${modelId}; the model was skipped`)
         status.inspected.push({ provider: item.providerId, model: modelId, planned: false, reason: 'invalid declaration' })
         continue
       }
+      let declaration = explicitDeclaration
+      let entries = declaration?.entries
+      let source = 'manual'
+      let official
+      if (entries === undefined && options.autoFetch) {
+        official = lookupCatalog(catalog, item.providerId, modelId)
+        if (official?.nonReasoning === true) {
+          status.inspected.push({ provider: item.providerId, model: modelId, planned: false, reason: 'catalog: non-reasoning' })
+          continue
+        }
+        if (official !== undefined && official.levels.length > 0) {
+          entries = normalizeLevels(official.levels)
+          source = `catalog:${official.source}`
+        }
+      }
       // A sibling still supplies the protocol-level facts (adaptive thinking)
-      // even when the manual file chooses the levels themselves.
+      // even when the manual file or catalog chooses the levels themselves.
       let donor
-      if (options.autoDetect) {
+      if (entries === undefined && options.autoDetect) {
         let bestScore = 0
         for (const candidate of donors.values()) {
           if (candidate.providerId !== item.providerId) continue
@@ -475,11 +550,20 @@ export function apply(ctx, config = {}) {
           bestScore = stem.length
         }
       }
-      let entries = declaration?.entries
-      let source = 'manual'
       if (entries === undefined && donor !== undefined) {
         entries = normalizeLevels(donor.levels)
         source = `adapter:${donor.modelId}`
+      }
+      if (entries === undefined && fallbackRaw !== undefined) {
+        const fallback = readDeclaration(fallbackRaw)
+        if (fallback === undefined || fallback.entries === undefined) {
+          status.errors.push(`invalid levels declaration for ${item.providerId}/*; the model was skipped`)
+          status.inspected.push({ provider: item.providerId, model: modelId, planned: false, reason: 'invalid declaration' })
+          continue
+        }
+        declaration = fallback
+        entries = fallback.entries
+        source = 'manual:*'
       }
       if (entries === undefined && options.inferFamilies) {
         const family = familyLevels(modelId)
@@ -497,8 +581,11 @@ export function apply(ctx, config = {}) {
       const donorAdaptive = donor !== undefined
         && (donor.levels.includes('xhigh') || donor.levels.includes('max'))
         && !donor.levels.includes('off')
+      const officialAdaptive = official !== undefined
+        && (official.levels.includes('xhigh') || official.levels.includes('max'))
+        && !official.levels.includes('off')
       const wantsAdaptive = (declaration?.compat !== null && typeof declaration?.compat === 'object' && declaration.compat.forceAdaptiveThinking === true)
-        || (options.autoCompat && protocol === 'anthropic-messages' && donorAdaptive)
+        || (options.autoCompat && protocol === 'anthropic-messages' && (donorAdaptive || officialAdaptive))
       const adaptive = protocol === 'anthropic-messages' && wantsAdaptive
       const efforts = toEfforts(entries, adaptive)
       if (efforts === undefined) {

@@ -25,18 +25,20 @@ profile 名称不是 `web` 时替换即可。本地源码目录可通过 **插�
 1. **手工文件（权威）。** 在 `~/.dsh/effort-levels.json` 中显式点名的模型完全
    按文件执行，即使之前已经写入过 `reasoningEfforts`。Provider 配置里显式的
    `reasoningEfforts: false` 仍然优先。
-2. **适配器元数据。** 对还没有档位、也没有显式字段的模型，复制同一 Provider 下
-   最接近的同族模型档位（`claude-fable-5-1` → `claude-fable-5-2`、
-   `gpt-6-astra` → `gpt-6.2-astra`）。在 Anthropic Messages 路由上，如果同族
-   模型提供 `xhigh`/`max`，还会写入 `compat.forceAdaptiveThinking: true`。
-3. **模型系列默认值。** 没有同族模型时：Claude → low/medium/high；GPT-6 →
+2. **官方模型目录。** models.dev、其次 OpenRouter 提供该模型公开的推理档位；
+   结果缓存在本地，见 [自动模型目录](#自动模型目录)。
+3. **适配器元数据。** 目录不认识该模型时，复制同一 Provider 下最接近的同族模型
+   档位（`claude-fable-5-1` → `claude-fable-5-2`、`gpt-6-astra` →
+   `gpt-6.2-astra`）。在 Anthropic Messages 路由上，如果同族模型提供
+   `xhigh`/`max`，还会写入 `compat.forceAdaptiveThinking: true`。
+4. **模型系列默认值。** 没有同族模型时：Claude → low/medium/high；GPT-6 →
    low/medium/high/xhigh/max；GPT-5 与 o 系列 → minimal/low/medium/high；
    Gemini → minimal/low/medium/high；DeepSeek → low/high/max。
-4. **`"*"` 兜底。** 手工文件里的 Provider 级 `"*"` 只补齐仍没有档位的模型，
+5. **`"*"` 兜底。** 手工文件里的 Provider 级 `"*"` 只补齐仍没有档位的模型，
    不会覆盖已有声明。
 
-已经公开档位、且没有被手工文件点名的模型不会被改动。无法推断的模型不会出现
-推理等级行，直到手工文件指定。
+已经公开档位、且没有被手工文件点名的模型不会被改动。目录明确标记为非推理的
+模型不会出现推理行。无法推断的模型不会出现推理等级行，直到手工文件指定。
 
 ## 配置
 
@@ -46,16 +48,21 @@ profile 名称不是 `web` 时替换即可。本地源码目录可通过 **插�
 - id: effort-auto
   name: dsh-effort-auto
   config:
+    autoFetch: true        # 官方目录抓取 + 本地缓存
+    cacheTtlHours: 24      # 缓存过期后在后台刷新
+    fetchTimeoutMs: 10000  # 每个目录源的超时
     autoDetect: true       # 同族模型档位
     inferFamilies: true    # 模型系列默认值
     autoCompat: true       # Claude 同族模型的自适应思考兼容开关
     write: true            # false = 只在状态文件中记录计划，不写入
     levelsFile: 'C:\Users\you\.dsh\effort-levels.json'
     statusFile: 'C:\Users\you\.dsh\effort-levels-status.json'
+    cacheFile: 'C:\Users\you\.dsh\effort-levels-cache.json'
 ```
 
 `levelsFile` 默认是 `<DSH 主目录>/effort-levels.json`，`statusFile` 默认是
-`<DSH 主目录>/effort-levels-status.json`。要改路径就编辑 profile 的
+`<DSH 主目录>/effort-levels-status.json`，`cacheFile` 默认是
+`<DSH 主目录>/effort-levels-cache.json`。要改路径就编辑 profile 的
 `cordis.patch.yml` 中这一行。只改某一项、其余沿用 bundle 默认值时，在 profile
 patch 里加一行同名覆盖：
 
@@ -66,6 +73,23 @@ patch 里加一行同名覆盖：
 ```
 
 补齐的档位在运行中的应用里直接生效，无需重启。
+
+## 自动模型目录
+
+`autoFetch` 默认开启，插件会读取：
+
+- [models.dev/api.json](https://models.dev/api.json) — `reasoning_options` 的
+  effort 档位，覆盖数千个 Provider/模型条目；
+- [OpenRouter 模型列表](https://openrouter.ai/api/v1/models) —
+  `reasoning.supported_efforts`，作为第二来源。
+
+解析后的目录缓存在 `cacheFile`，之后启动不需要网络。缓存超过
+`cacheTtlHours` 时先使用旧缓存并在后台刷新；刷新失败时保留旧缓存，错误写入
+状态文件的 `catalog` 字段。设为 `autoFetch: false` 可完全离线，此时忽略缓存。
+
+同一模型 id 下，具体 Provider 的目录条目优先于其他 Provider 条目，因此通过
+`openai/gpt-6.2-astra` 之类的网关路由也能拿到模型真实档位。插件不会发送任何
+API 密钥或请求内容。
 
 ## 手工档位文件
 
