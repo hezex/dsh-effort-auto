@@ -1,0 +1,7 @@
+node_modules/
+pnpm-lock.yaml
+*.log
+*.tmp
+.DS_Store
+effort-levels.json
+effort-levels-status.json

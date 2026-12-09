@@ -1,0 +1,47 @@
+{
+  "name": "dsh-effort-auto",
+  "version": "0.1.8",
+  "description": "为第三方 pi-ai Provider 模型补齐推理等级（reasoningEfforts），让原生模型菜单出现“推理等级”，并提供自动检测与手工档位文件。",
+  "type": "module",
+  "main": "index.js",
+  "author": "hezex",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hezex/dsh-effort-auto.git"
+  },
+  "homepage": "https://github.com/hezex/dsh-effort-auto#readme",
+  "bugs": {
+    "url": "https://github.com/hezex/dsh-effort-auto/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "reasoning-effort",
+    "llm-pi-ai"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "node": ">=20",
+      "dsh": ">=0.2.0-rc.5"
+    }
+  },
+  "license": "MIT"
+}

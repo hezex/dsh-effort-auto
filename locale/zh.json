@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "第三方模型推理等级",
+    "description": "为第三方 pi-ai Provider 的模型补齐推理等级，让输入框模型菜单显示原生的“推理等级”一行。在 ~/.dsh/effort-levels.json 中显式指定的模型具有权威性，即使已有档位也会按文件更新；其余模型优先复制同一 Provider 已公开的同族模型档位，其次使用常见模型系列的保守档位。插件把 reasoningEfforts（推断为自适应 Claude 时还写入 compat.forceAdaptiveThinking）写入现有 llm-pi-ai Provider 配置；上次运行记录在 ~/.dsh/effort-levels-status.json。"
+  }
+}

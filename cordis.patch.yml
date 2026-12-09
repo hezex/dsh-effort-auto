@@ -1,0 +1,16 @@
+# Mount the host half. It has no Web-client module: the reasoning row it
+# enables belongs to the shipped model selector.
+- insert:
+    - id: effort-auto
+      name: dsh-effort-auto
+      config:
+        # Fill levels the adapter can infer (sibling models, model families).
+        autoDetect: true
+        inferFamilies: true
+        # Copy adaptive-thinking compatibility when a sibling Claude model
+        # advertises it.
+        autoCompat: true
+        # false previews the plan in the status file without writing anything.
+        write: true
+        # levelsFile: 'C:\Users\you\.dsh\effort-levels.json'
+        # statusFile: 'C:\Users\you\.dsh\effort-levels-status.json'

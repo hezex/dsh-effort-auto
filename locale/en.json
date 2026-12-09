@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Reasoning effort for third-party models",
+    "description": "Fills reasoning-effort levels for third-party pi-ai provider models so the composer model menu shows its native “Reasoning effort” row. A model named in ~/.dsh/effort-levels.json is authoritative and is applied even if it already has levels; other models take levels from a sibling model the adapter already advertises, then from known model families. The plugin writes reasoningEfforts plus, for inferred adaptive Claude models, compat.forceAdaptiveThinking, into the existing llm-pi-ai provider configuration. The last run is recorded in ~/.dsh/effort-levels-status.json."
+  }
+}
