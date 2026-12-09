@@ -31,11 +31,11 @@ profile 名称不是 `web` 时替换即可。本地源码目录可通过 **插�
    档位（`claude-fable-5-1` → `claude-fable-5-2`、`gpt-6-astra` →
    `gpt-6.2-astra`）。在 Anthropic Messages 路由上，如果同族模型提供
    `xhigh`/`max`，还会写入 `compat.forceAdaptiveThinking: true`。
-4. **模型系列默认值。** 没有同族模型时：Claude → low/medium/high；GPT-6 →
+4. **`"*"` 兜底。** 手工文件里的 Provider 级 `"*"` 只补齐仍没有档位的模型，
+   不会覆盖已有声明。
+5. **模型系列默认值。** 最后才使用：Claude → low/medium/high；GPT-6 →
    low/medium/high/xhigh/max；GPT-5 与 o 系列 → minimal/low/medium/high；
    Gemini → minimal/low/medium/high；DeepSeek → low/high/max。
-5. **`"*"` 兜底。** 手工文件里的 Provider 级 `"*"` 只补齐仍没有档位的模型，
-   不会覆盖已有声明。
 
 已经公开档位、且没有被手工文件点名的模型不会被改动。目录明确标记为非推理的
 模型不会出现推理行。无法推断的模型不会出现推理等级行，直到手工文件指定。

@@ -37,13 +37,12 @@ For every hand-declared model in `llm-pi-ai.providers.*.models`:
    `gpt-6-astra` → `gpt-6.2-astra`). On Anthropic-messages routes the plugin also
    copies `compat.forceAdaptiveThinking: true` when the sibling advertises
    `xhigh`/`max`.
-4. **Model-family defaults.** When no sibling exists: Claude →
-   low/medium/high; GPT-6 → low/medium/high/xhigh/max; GPT-5 and o-series →
-   minimal/low/medium/high; Gemini → minimal/low/medium/high; DeepSeek →
-   low/high/max.
-5. **`"*"` fallback.** A provider-level `"*"` entry in the manual file fills
+4. **`"*"` fallback.** A provider-level `"*"` entry in the manual file fills
    models that still have no levels; unlike an explicit model entry, it does not
    overwrite an existing declaration.
+5. **Model-family defaults.** Last resort: Claude → low/medium/high; GPT-6 →
+   low/medium/high/xhigh/max; GPT-5 and o-series → minimal/low/medium/high;
+   Gemini → minimal/low/medium/high; DeepSeek → low/high/max.
 
 Models that already advertise levels and are not named in the file are left
 untouched. A catalog entry that marks a model as non-reasoning keeps it without
